@@ -21,15 +21,48 @@
   <pre id="result" aria-live="polite"></pre>
   <script type="module">
     const form = document.querySelector("form");
+    const message = document.querySelector("#message");
     const result = document.querySelector("#result");
+    const topics = new Map([
+      ["delivery", "Доставка"],
+      ["pricing", "Стоимость"],
+      ["other", "Другое"],
+    ]);
+    const manualReview = "Нужен ручной разбор. Проверьте заявку и подготовьте ответ вручную.";
+    const invalidInput = "Введите текст заявки.";
+    let latestRequest = 0;
+
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
-      const reply = await fetch("/api/triage", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: document.querySelector("#message").value }),
-      });
-      result.textContent = JSON.stringify(await reply.json(), null, 2);
+      const requestId = ++latestRequest;
+      const text = message.value.trim();
+      if (!text) {
+        result.textContent = invalidInput;
+        return;
+      }
+      result.textContent = "Разбираем заявку…";
+
+      let display = manualReview;
+      try {
+        const reply = await fetch("/api/triage", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text }),
+        });
+        const outcome = await reply.json();
+        const topic = topics.get(outcome?.topic);
+        if (reply.ok && outcome?.status === "ready" && topic && typeof outcome.draft === "string" && outcome.draft.trim()) {
+          display = "Тема — " + topic + "\n\n" + outcome.draft;
+        } else if (reply.status === 400 && outcome?.status === "invalid_input") {
+          display = invalidInput;
+        }
+      } catch {
+        // A network error or unreadable response also requires manual review.
+      }
+
+      if (requestId === latestRequest) {
+        result.textContent = display;
+      }
     });
   </script>
 </body>
